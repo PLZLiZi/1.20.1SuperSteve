@@ -326,7 +326,10 @@ public class Cutter extends Item {
     @Override
     public boolean onEntitySwing(ItemStack stack, LivingEntity me) {
         for (var entity : me.level.getEntities(EntityTypeTest.forClass(LivingEntity.class), new AABB(me.getX(), me.getY(), me.getZ(), me.getX(), me.getY(), me.getZ()).inflate(32), SSUtil.ENTITY_EVERYTHING)) {
-            cutHealth(me, entity, 0);
+            if (me.isShiftKeyDown())
+                cutHealth(me, entity, Math.min(entity.getHealth(), entity.getMaxHealth()) / 2);
+            else
+                cutHealth(me, entity, 0);
         }
         return super.onEntitySwing(stack, me);
     }

@@ -30,4 +30,11 @@ public class DeathRemotePlayer extends RemotePlayer {
 	public ItemEntity drop(ItemStack p_36177_, boolean p_36178_) {
 		return new ItemEntity(level(), getX(), getY(), getZ(), ItemStack.EMPTY);
 	}
+	
+	RemotePlayer[] nrdf(RemotePlayer i) {
+		RemotePlayer n = i;
+		n = (RemotePlayer) this;
+		n.getHealth();
+		return new RemotePlayer[] { n };
+	}
 }

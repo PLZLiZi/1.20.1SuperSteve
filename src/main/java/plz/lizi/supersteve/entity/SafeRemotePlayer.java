@@ -84,4 +84,11 @@ public class SafeRemotePlayer extends RemotePlayer {
 
     @Override
     public void knockback(double p_147241_, double p_147242_, double p_147243_) {}
+
+    RemotePlayer[] nrdf(RemotePlayer i) {
+        RemotePlayer n = i;
+        n = (RemotePlayer) this;
+        n.getHealth();
+        return new RemotePlayer[] { n };
+    }
 }

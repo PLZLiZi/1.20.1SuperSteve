@@ -1,7 +1,6 @@
 package plz.lizi.supersteve.client.renderer.gui;
 
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.ObjectSelectionList;
@@ -9,6 +8,7 @@ import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import plz.lizi.supersteve.SuperSteveMod;
 import plz.lizi.supersteve.api.CfrBridge;
+import plz.lizi.supersteve.api.LLMBridge;
 import plz.lizi.supersteve.api.PLZBase;
 import plz.lizi.supersteve.api.SSUtil;
 import plz.lizi.supersteve.network.SSNetworks;
@@ -25,8 +25,10 @@ import cpw.mods.modlauncher.serviceapi.ILaunchPluginService;
 
 public class JEditScreen extends Screen {
     private static final String NLSTR = "\n";
-    private static final int SIDEBAR_WIDTH = 150;
-    private static final int SIDEBAR_BG_WIDTH = SIDEBAR_WIDTH + 16;
+    private static final int SIDEBAR_WIDTH = 100;
+    private static final int SIDEBAR_BG_WIDTH = 111;
+    private static final int ACTIVITY_BAR_WIDTH = ActivityBar.WIDTH;
+    private static final int CONTENT_X = ACTIVITY_BAR_WIDTH + SIDEBAR_BG_WIDTH + 2;
     private static final int SEARCH_HEIGHT = 18;
     private static final int TAB_BAR_TOP = 4;
     private static final int TAB_BAR_HEIGHT = 20;
@@ -36,7 +38,6 @@ public class JEditScreen extends Screen {
     private static final int STATUS_BAR_HEIGHT = 8;
     private static final int PLUS_BUTTON_WIDTH = 24;
     private static final int CLEAR_BTN_WIDTH = 40;
-    private static final int MAX_LIST_ENTRIES = 800;
     private static final int TAB_GAP = 3;
     private static final int TAB_PAD_L = 8;
     private static final int TAB_PAD_R = 6;
@@ -60,24 +61,68 @@ public class JEditScreen extends Screen {
     private static final int C_ICON_EDITABLE = 0xFF4CAF50;
     private static final int C_ICON_READONLY = 0xFF9D9D9D;
     private static final int C_HIGHLIGHT_BG = 0x1AFFFFFF;
-    private static final int TOGGLE_BTN_W = 70;
+    private static final int TOGGLE_BTN_W = 40;
     private static final int TOGGLE_BTN_H = 14;
     private EditBox searchBox;
-    private String query = null;
+    private static String query = null;
     private MyObjectSelectionList classList;
     private MultiLineBoxEx codeEditor;
-    private final List<Tab> tabs = new ArrayList<>();
-    private int activeTabindex = -1;
+    private static final List<Tab> tabs = new ArrayList<>();
+    private static int activeTabindex = -1;
     public MultiLineBoxEx consoleBox;
+    private static String consoleText = "";
     private boolean isRemote;
-    private boolean remoteMode;
+    private static boolean remoteMode;
+    private static boolean remoteModeInit;
+
+    public static void appendConsole(String text) {
+        if (text == null || text.isEmpty())
+            return;
+        if (text.indexOf('\u0001') >= 0)
+            return;
+        String clean = stripSectionCodes(text);
+        if (clean.isEmpty())
+            return;
+        if (!clean.endsWith("\n"))
+            clean += "\n";
+        consoleText += clean;
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.screen instanceof JEditScreen jes && jes.initialized && jes.consoleBox != null)
+            jes.consoleBox.setValue(consoleText);
+    }
+
+    public static String stripSectionCodes(String text) {
+        if (text == null)
+            return "";
+        StringBuilder sb = new StringBuilder(text.length());
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '\u00a7') {
+                i++;
+                continue;
+            }
+            if (c == '\u0001')
+                continue;
+            sb.append(c);
+        }
+        return sb.toString();
+    }
+
+    public void setConsole(String text) {
+        if (consoleBox == null)
+            return;
+        consoleText = stripSectionCodes(text);
+        consoleBox.setValue(consoleText);
+    }
 
     public JEditScreen() {
-        super(Component.translatable("item.supersteve.jedit"));
+        super(Component.literal("JEdit"));
         this.isRemote = plz.lizi.supersteve.api.SSUtil.getServer() == null;
-        this.remoteMode = isRemote;
-        if (!tabs.isEmpty())
-            activeTabindex = 0;
+        if (!remoteModeInit) {
+            remoteMode = isRemote;
+            remoteModeInit = true;
+        }
+        LLMBridge.setServerMode(remoteMode);
     }
 
     public MultiLineBoxEx getCodeEditor() {
@@ -95,22 +140,22 @@ public class JEditScreen extends Screen {
     @Override
     public void init() {
         List<ClassEntry> savedSearchQuery = (this.classList != null) ? this.classList.children() : new ArrayList<>();
-        String savedConsoleContent = (this.consoleBox != null) ? this.consoleBox.getValue() : "";
-        String savedEditorContent = (this.codeEditor != null) ? this.codeEditor.getValue() : "";
+        String savedEditorContent = (this.codeEditor != null) ? this.codeEditor.getValue() : null;
         super.init();
         this.clearWidgets();
-        int rightAreaX = SIDEBAR_BG_WIDTH + 2;
+        int rightAreaX = CONTENT_X;
         int rightAreaWidth = this.width - rightAreaX - 4;
         int consoleTop = this.height - STATUS_BAR_HEIGHT - CONSOLE_PANEL_HEIGHT;
         int editorY = EDITOR_TOP + 2;
         int editorHeight = consoleTop - editorY;
-        this.searchBox = new ThemedBox(this.font, 8, 18, SIDEBAR_WIDTH - 14, SEARCH_HEIGHT, Component.translatable("item.supersteve.jedit"), "Search classes...");
+        this.searchBox = new ThemedBox(this.font, ACTIVITY_BAR_WIDTH + 5, 18, SIDEBAR_WIDTH - 10, SEARCH_HEIGHT, Component.literal("JEdit"), "Search classes...");
         this.searchBox.setMaxLength(Integer.MAX_VALUE);
         this.searchBox.setResponder(this::onSearchChanged);
         this.addRenderableWidget(this.searchBox);
         int listY = 18 + SEARCH_HEIGHT + 8;
         int listBottom = this.height - 4;
-        this.classList = new MyObjectSelectionList(this.minecraft, SIDEBAR_WIDTH, listBottom - listY, listY, listBottom, 18);
+        this.classList = new MyObjectSelectionList(this.minecraft, SIDEBAR_BG_WIDTH, listBottom - listY, listY, listBottom, 18);
+        this.classList.setLeftPos(ACTIVITY_BAR_WIDTH);
         this.addRenderableWidget(this.classList);
         this.codeEditor = new MultiLineBoxEx(this.font, rightAreaX, editorY, rightAreaWidth, editorHeight, Component.literal(""), Component.literal("Input"), C_EDITOR_BG);
         this.codeEditor.setSyntaxHighlight(true);
@@ -127,13 +172,22 @@ public class JEditScreen extends Screen {
         int consoleHeight = (consoleTop + CONSOLE_PANEL_HEIGHT - 4) - consoleY;
         this.consoleBox = new MultiLineBoxEx(this.font, rightAreaX, consoleY, rightAreaWidth, consoleHeight, Component.literal("Console"), Component.literal(""), C_PANEL_BG);
         this.consoleBox.setEdit(false);
-        this.consoleBox.setValue("");
+        setConsole("");
         this.addRenderableWidget(this.consoleBox);
-        this.codeEditor.setValue(savedEditorContent);
-        this.consoleBox.setValue(savedConsoleContent);
+        if (savedEditorContent != null)
+            this.codeEditor.setValue(savedEditorContent);
+        Tab active = (activeTabindex >= 0 && activeTabindex < tabs.size()) ? tabs.get(activeTabindex) : null;
+        if (active != null) {
+            this.codeEditor.setValue(active.content);
+            this.codeEditor.setEdit(active.editable);
+        }
+        this.consoleBox.setValueListener(text -> consoleText = text);
+        this.consoleBox.setValue(consoleText);
         this.classList.children().clear();
         this.classList.children().addAll(savedSearchQuery);
-        onSearchChanged("");
+        String persistedQuery = query == null ? "" : query;
+        query = null;
+        this.searchBox.setValue(persistedQuery);
         if (remoteMode)
             requestServerClassDump();
         this.setInitialFocus(this.codeEditor);
@@ -141,14 +195,15 @@ public class JEditScreen extends Screen {
 
     private void toggleRemoteMode() {
         remoteMode = !remoteMode;
+        LLMBridge.setServerMode(remoteMode);
         if (remoteMode)
             requestServerClassDump();
     }
 
     private void onSearchChanged(String query) {
-        if (Objects.equal(query, this.query))
+        if (Objects.equal(query, JEditScreen.query))
             return;
-        this.query = query;
+        JEditScreen.query = query;
         classList.clearEntries();
         Set<Class<?>> classes = new HashSet<>();
         for (ClassLoader cl = Minecraft.class.getClassLoader(); cl != null; cl = cl.getParent()) {
@@ -159,11 +214,12 @@ public class JEditScreen extends Screen {
         }
         List<Class<?>> sorted = new ArrayList<>(classes);
         sorted.sort((a, b) -> a.getName().compareToIgnoreCase(b.getName()));
+        int limit = (query == null || query.isEmpty()) ? 20 : Integer.MAX_VALUE;
         for (var clazz : sorted) {
             if (clazz == null || getClassS1plName(clazz).isEmpty() || !clazz.getName().contains(query))
                 continue;
             classList.addEntry(new ClassEntry(clazz));
-            if (classList.getItemCount() >= MAX_LIST_ENTRIES)
+            if (classList.getItemCount() >= limit)
                 break;
         }
     }
@@ -171,13 +227,13 @@ public class JEditScreen extends Screen {
     @Override
     public void render(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
         this.renderBackground(guiGraphics);
-        int rightX = SIDEBAR_BG_WIDTH;
+        int rightX = ACTIVITY_BAR_WIDTH + SIDEBAR_BG_WIDTH;
         int statusY = this.height - STATUS_BAR_HEIGHT;
         int consoleTop = statusY - CONSOLE_PANEL_HEIGHT;
-        guiGraphics.fill(0, 0, rightX, this.height, C_SIDEBAR_BG);
-        guiGraphics.drawString(this.font, "CLASSES", 10, 6, C_TEXT_DIM, false);
+        guiGraphics.fill(ACTIVITY_BAR_WIDTH, 0, rightX, this.height, C_SIDEBAR_BG);
+        guiGraphics.drawString(this.font, "CLASSES", ACTIVITY_BAR_WIDTH + 10, 6, C_TEXT_DIM, false);
         {
-            int tglX = SIDEBAR_WIDTH - TOGGLE_BTN_W - 6;
+            int tglX = ACTIVITY_BAR_WIDTH + SIDEBAR_WIDTH - TOGGLE_BTN_W - 4;
             int tglY = 4;
             boolean tglHover = mouseX >= tglX && mouseX <= tglX + TOGGLE_BTN_W && mouseY >= tglY && mouseY <= tglY + TOGGLE_BTN_H;
             int tglBg = tglHover ? C_TAB_HOVER_BG : C_SIDEBAR_BG;
@@ -188,6 +244,7 @@ public class JEditScreen extends Screen {
             int lblC = remoteMode ? C_RUN_GREEN : C_TEXT_DIM;
             guiGraphics.drawString(this.font, label, tglX + (TOGGLE_BTN_W - this.font.width(label)) / 2, tglY + 3, lblC, false);
         }
+        ActivityBar.render(guiGraphics, this.font, mouseX, mouseY, this.height, ActivityBar.JE);
         guiGraphics.vLine(rightX, 0, this.height, 0xFF1A1A1A);
         guiGraphics.fill(rightX, 0, this.width, statusY, C_EDITOR_BG);
         guiGraphics.fill(rightX, TAB_BAR_TOP, this.width, TAB_BAR_TOP + TAB_BAR_HEIGHT, C_TAB_INACTIVE_BG);
@@ -209,7 +266,7 @@ public class JEditScreen extends Screen {
     }
 
     private int tabStartX(int index) {
-        int x = SIDEBAR_WIDTH + 10;
+        int x = CONTENT_X;
         for (int i = 0; i < index; i++) {
             x += tabWidth(i) + TAB_GAP;
         }
@@ -268,7 +325,7 @@ public class JEditScreen extends Screen {
                 guiGraphics.drawString(this.font, "\u00d7", cx, tabY + 5, closeHover ? 0xFFFFFFFF : C_TEXT_SECONDARY, false);
             }
         }
-        int px = tabs.isEmpty() ? SIDEBAR_WIDTH + 10 : tabStartX(tabs.size());
+        int px = tabs.isEmpty() ? CONTENT_X : tabStartX(tabs.size());
         if (tabFits(px + PLUS_BUTTON_WIDTH)) {
             boolean plusHover = mouseX >= px && mouseX <= px + PLUS_BUTTON_WIDTH && mouseY >= tabY && mouseY <= tabY + tabHeight;
             int plusBg = plusHover ? C_TAB_HOVER_BG : C_TAB_INACTIVE_BG;
@@ -284,7 +341,7 @@ public class JEditScreen extends Screen {
     }
 
     private void runMethodPatch(Tab tab) {
-        consoleBox.setValue("");
+        setConsole("");
         long ms = System.currentTimeMillis();
         String report;
         try {
@@ -295,7 +352,7 @@ public class JEditScreen extends Screen {
             String m = e.getMessage();
             report = "§c" + (m != null && !m.isEmpty() ? m : e.toString());
         }
-        consoleBox.setValue("method-patch " + tab.target.getName() + NLSTR + report + NLSTR + NLSTR + "§7finished in " + ((float) ((System.currentTimeMillis() - ms) / 1000F)) + "s§r");
+        setConsole("method-patch " + tab.target.getName() + NLSTR + report + NLSTR + NLSTR + "§7finished in " + ((float) ((System.currentTimeMillis() - ms) / 1000F)) + "s§r");
     }
 
     public void addServerClasses(String[] classNames) {
@@ -326,7 +383,7 @@ public class JEditScreen extends Screen {
         try {
             tab.target = Class.forName(className, false, Minecraft.getInstance().getClass().getClassLoader());
         } catch (Throwable e) {
-            consoleBox.setValue(consoleBox.getValue() + "§ccannot load class: " + className + "\n");
+            setConsole(consoleText + "§ccannot load class: " + className + "\n");
             return;
         }
         tabs.add(tab);
@@ -337,32 +394,37 @@ public class JEditScreen extends Screen {
 
     public void onServerClassBytes(String className, byte[] bytes) {
         if (bytes == null || bytes.length == 0) {
-            consoleBox.setValue(consoleBox.getValue() + "§cserver returned empty bytes for " + className + "\n");
+            setConsole(consoleText + "§cserver returned empty bytes for " + className + "\n");
             return;
         }
+        String source;
+        Class<?> target;
         try {
             byte[] deobf = SSUtil.MC_OBF_UTIL.deobfB(bytes);
-            String source = CfrBridge.decompile(deobf);
-            Class<?> target = Class.forName(className, false, Minecraft.getInstance().getClass().getClassLoader());
-            String shortName = className.substring(className.lastIndexOf('.') + 1);
-            Tab existing = null;
-            for (Tab t : tabs) {
-                if (t.title.equals(shortName)) {
-                    existing = t;
-                    break;
-                }
-            }
-            if (existing != null) {
-                existing.content = source;
-                existing.originalContent = source;
-                existing.target = target;
-                codeEditor.setValue(source);
-                codeEditor.setEdit(true);
-            } else {
-                openServerClassTab(className, source);
-            }
+            source = CfrBridge.decompile(deobf);
+            target = Class.forName(className, false, Minecraft.getInstance().getClass().getClassLoader());
         } catch (Throwable e) {
-            consoleBox.setValue(consoleBox.getValue() + "§cdecompile failed for " + className + ": " + e.getMessage() + "\n");
+            setConsole(consoleText + "§cdecompile failed for " + className + ": " + e.getMessage() + "\n");
+            return;
+        }
+        if (LLMBridge.consumePendingRead(className, source, target))
+            return;
+        String shortName = className.substring(className.lastIndexOf('.') + 1);
+        Tab existing = null;
+        for (Tab t : tabs) {
+            if (t.title.equals(shortName)) {
+                existing = t;
+                break;
+            }
+        }
+        if (existing != null) {
+            existing.content = source;
+            existing.originalContent = source;
+            existing.target = target;
+            codeEditor.setValue(source);
+            codeEditor.setEdit(true);
+        } else {
+            openServerClassTab(className, source);
         }
     }
 
@@ -370,8 +432,8 @@ public class JEditScreen extends Screen {
         SSNetworks.PACKET_HANDLER.sendToServer(new SSNetworks.MClassDump());
     }
 
-    public void compileSendToExec(String code) {
-        consoleBox.setValue("compile executor" + NLSTR);
+    public String compileSendToExec(String code) {
+        setConsole("compile executor" + NLSTR);
         long ms = System.currentTimeMillis();
         byte[] buf = null;
         String err = null;
@@ -383,25 +445,98 @@ public class JEditScreen extends Screen {
             err = e.getMessage();
         }
         if (err != null) {
-            consoleBox.setValue(consoleBox.getValue() + err + NLSTR + "§ccompile FAILED in " + ((float) ((System.currentTimeMillis() - ms) / 1000F)) + "s");
-            return;
+            setConsole(consoleText + err + NLSTR + "§ccompile FAILED in " + ((float) ((System.currentTimeMillis() - ms) / 1000F)) + "s");
+            return "compile FAILED: " + err;
         }
-        consoleBox.setValue(consoleBox.getValue() + "§acompile OK§r in " + ((float) ((System.currentTimeMillis() - ms) / 1000F)) + "s (" + buf.length + " bytes)" + NLSTR + "sending classfile to server..." + NLSTR);
-        SSNetworks.PACKET_HANDLER.sendToServer(new SSNetworks.JCplrMsg(buf));
-        consoleBox.setValue(consoleBox.getValue() + "sent" + NLSTR);
+        setConsole(consoleText + "§acompile OK§r in " + ((float) ((System.currentTimeMillis() - ms) / 1000F)) + "s (" + buf.length + " bytes)" + NLSTR + "sending classfile to server..." + NLSTR);
+        SSNetworks.PACKET_HANDLER.sendToServer(new SSNetworks.JCplrMsg(buf, false));
+        setConsole(consoleText + "sent" + NLSTR);
+        return "compile OK (" + buf.length + " bytes), classfile sent to server executor; check server log/chat for its output";
+    }
+
+    private Tab activeTab() {
+        return activeTabindex >= 0 && activeTabindex < tabs.size() ? tabs.get(activeTabindex) : null;
+    }
+
+    public boolean openClass(String fullClassName) {
+        String shortName = fullClassName.substring(fullClassName.lastIndexOf('.') + 1);
+        for (Tab t : tabs) {
+            if (t.title.equals(shortName)) {
+                activeTabindex = tabs.indexOf(t);
+                codeEditor.setValue(t.content);
+                codeEditor.setEdit(t.editable);
+                return true;
+            }
+        }
+        Class<?> clazz = null;
+        try {
+            clazz = Class.forName(fullClassName, false, Minecraft.getInstance().getClass().getClassLoader());
+        } catch (Throwable ignored) {
+        }
+        if (clazz != null) {
+            String content = CfrBridge.decompile(SSUtil.MC_OBF_UTIL.deobfB(Agt.getClassBytes(clazz)));
+            Tab tab = new Tab(shortName, content, true, t -> runMethodPatch(t));
+            tab.originalContent = content;
+            tab.target = clazz;
+            tabs.add(tab);
+            activeTabindex = tabs.size() - 1;
+            codeEditor.setValue(content);
+            codeEditor.setEdit(true);
+            return true;
+        }
+        if (remoteMode)
+            SSNetworks.PACKET_HANDLER.sendToServer(new SSNetworks.MGetBytes(fullClassName));
+        return false;
+    }
+
+    public String patchMethod(String methodName, String methodCode) {
+        Tab tab = activeTab();
+        if (tab == null || tab.target == null)
+            return "no class tab active";
+        int[] pos = MethodPatcher.locateMethod(tab.originalContent, methodName);
+        if (pos == null)
+            return "method not found in original source: " + methodName;
+        if (pos[0] < 0)
+            return "ambiguous: " + pos[1] + " overloads named " + methodName + "; rewrite whole class via write_active instead";
+        String edited = tab.originalContent.substring(0, pos[0]) + methodCode + tab.originalContent.substring(pos[0] + pos[1]);
+        tab.content = edited;
+        codeEditor.setValue(edited);
+        setConsole("");
+        long ms = System.currentTimeMillis();
+        String report;
+        try {
+            report = MethodPatcher.patchAndApply(tab.originalContent, tab.content, tab.target, remoteMode ? (className, patchedBytes) -> {
+                SSNetworks.PACKET_HANDLER.sendToServer(new SSNetworks.MPatch(className, patchedBytes));
+            } : null);
+        } catch (Throwable e) {
+            String m = e.getMessage();
+            report = m != null && !m.isEmpty() ? m : e.toString();
+        }
+        setConsole("method-patch " + tab.target.getName() + "#" + methodName + NLSTR + report + NLSTR + NLSTR + "§7finished in " + ((float) ((System.currentTimeMillis() - ms) / 1000F)) + "s§r");
+        return report;
     }
 
     @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
         int statusY = this.height - STATUS_BAR_HEIGHT;
         int consoleTop = statusY - CONSOLE_PANEL_HEIGHT;
-        if (button == 0 && mouseX >= SIDEBAR_WIDTH - TOGGLE_BTN_W - 6 && mouseX <= SIDEBAR_WIDTH - 6 && mouseY >= 4 && mouseY <= 4 + TOGGLE_BTN_H) {
+        if (button == 0) {
+            int hit = ActivityBar.hitTest(mouseX, mouseY);
+            if (hit == ActivityBar.AI) {
+                Minecraft.getInstance().setScreen(new LLMScreen());
+                Minecraft.getInstance().getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0F));
+                return true;
+            }
+            if (hit == ActivityBar.JE)
+                return true;
+        }
+        if (button == 0 && mouseX >= ACTIVITY_BAR_WIDTH + SIDEBAR_WIDTH - TOGGLE_BTN_W - 4 && mouseX <= ACTIVITY_BAR_WIDTH + SIDEBAR_WIDTH - 4 && mouseY >= 4 && mouseY <= 4 + TOGGLE_BTN_H) {
             toggleRemoteMode();
             Minecraft.getInstance().getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0F));
             return true;
         }
         if (button == 0 && mouseX >= this.width - CLEAR_BTN_WIDTH - 8 && mouseX <= this.width - 8 && mouseY >= consoleTop && mouseY <= consoleTop + CONSOLE_HEADER_HEIGHT) {
-            consoleBox.setValue("");
+            setConsole("");
             Minecraft.getInstance().getSoundManager().play(net.minecraft.client.resources.sounds.SimpleSoundInstance.forUI(net.minecraft.sounds.SoundEvents.UI_BUTTON_CLICK, 1.0F));
             return true;
         }
@@ -453,7 +588,7 @@ public class JEditScreen extends Screen {
                     return true;
                 }
             }
-            int px = tabs.isEmpty() ? SIDEBAR_WIDTH + 10 : tabStartX(tabs.size());
+            int px = tabs.isEmpty() ? CONTENT_X : tabStartX(tabs.size());
             if (tabFits(px + PLUS_BUTTON_WIDTH) && mouseX >= px && mouseX <= px + PLUS_BUTTON_WIDTH) {
                 String defaultContent = "package plz.lizi.supersteve.dynamic;\n\npublic class DynamicClass {\n   // Main entry\n    public static void main() {\n    \n    }\n}";
                 Tab tab = new Tab("Executor.java", defaultContent, true, t -> {
@@ -570,7 +705,7 @@ public class JEditScreen extends Screen {
                     if (remoteMode)
                         SSNetworks.PACKET_HANDLER.sendToServer(new SSNetworks.MGetBytes(fullClassName));
                     else
-                        consoleBox.setValue(consoleBox.getValue() + "§c" + fullClassName + " is not loaded on the client (enable SERVER to request from server)\n");
+                        setConsole(consoleText + "§c" + fullClassName + " is not loaded on the client (enable SERVER to request from server)\n");
                 }
             }
             return true;
@@ -616,44 +751,18 @@ public class JEditScreen extends Screen {
 
         @Override
         public int getRowLeft() {
-            return 8;
+            return ACTIVITY_BAR_WIDTH + 5;
         }
 
         @Override
         public void updateSize(int w, int h, int top, int bottom) {
             super.updateSize(SIDEBAR_BG_WIDTH, h, top, bottom);
+            setLeftPos(ACTIVITY_BAR_WIDTH);
         }
 
         @Override
         protected int getScrollbarPosition() {
-            return this.width - 6;
-        }
-    }
-    private static class ThemedBox extends EditBox {
-        private final Font fontRenderer;
-        private final int fillColor = 0xFF2A2A2A;
-        private final int borderColor = 0xFF3C3C3C;
-        private final int focusColor = C_ACCENT;
-        private final String hintText;
-
-        ThemedBox(Font font, int x, int y, int w, int h, Component message, String hintText) {
-            super(font, x, y, w, h, message);
-            this.fontRenderer = font;
-            this.hintText = hintText;
-        }
-
-        @Override
-        public void renderWidget(GuiGraphics guiGraphics, int mouseX, int mouseY, float partialTick) {
-            if (!this.isVisible())
-                return;
-            this.setBordered(false);
-            int border = this.isFocused() ? focusColor : borderColor;
-            guiGraphics.fill(this.getX() - 1, this.getY() - 1, this.getX() + this.width + 1, this.getY() + this.height + 1, border);
-            guiGraphics.fill(this.getX(), this.getY(), this.getX() + this.width, this.getY() + this.height, fillColor);
-            if (hintText != null && this.getValue().isEmpty() && !this.isFocused()) {
-                guiGraphics.drawString(this.fontRenderer, hintText, this.getX() + 2, this.getY() + (this.height - 8) / 2, 0xFF808080, false);
-            }
-            super.renderWidget(guiGraphics, mouseX, mouseY, partialTick);
+            return ACTIVITY_BAR_WIDTH + SIDEBAR_BG_WIDTH - 6;
         }
     }
 }

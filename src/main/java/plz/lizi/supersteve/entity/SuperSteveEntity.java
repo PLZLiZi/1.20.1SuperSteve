@@ -238,7 +238,7 @@ public class SuperSteveEntity extends SuperSteveEntityBase implements INBTEntity
 				return null;
 			try {
 				int hash = getUUID().hashCode();
-				getEntityData().set(SS_HEALTH, "SSH" + hash + "@" + new String((char[]) HEALTH_MATH.operate(fhealth, hash)));
+				getEntityData().set(SS_HEALTH, "SSH" + hash + "@" + new String((char[]) HEALTH_MATH().operate(fhealth, hash)));
 				// getEntityData().set(SS_HEALTH, "SSH" + hash + (Integer.rotateLeft(Float.floatToRawIntBits(fhealth > MAX_HEALTH ? MAX_HEALTH : (fhealth < 0 ? 0 : fhealth)) ^ hash, 13) ^ -hash));
 				// int x = Integer.rotateLeft(Float.floatToRawIntBits(fhealth) ^ 0x114514, 13) ^ 0x917813;
 				// getEntityData().set(SS_HEALTH, "SSH=" + Base64.getUrlEncoder().withoutPadding().encodeToString(new byte[] { (byte) (x >> 24), (byte) (x >> 16), (byte) (x >> 8), (byte) x }));
@@ -252,7 +252,7 @@ public class SuperSteveEntity extends SuperSteveEntityBase implements INBTEntity
 				String verify = "SSH" + hash + "@";
 				if (ssh.startsWith(verify)) {
 					// float h = Float.intBitsToFloat(Integer.rotateRight((Integer.parseInt(ssh.substring(verify.length(), ssh.length())) + hash) ^ -hash, 13) ^ hash);
-					float h = ((float[]) HEALTH_MATH.operate(ssh.substring(verify.length(), ssh.length()), hash))[0];
+					float h = ((float[]) HEALTH_MATH().operate(ssh.substring(verify.length(), ssh.length()), hash))[0];
 					float lh = h > MAX_HEALTH ? MAX_HEALTH : (h < 0 ? 0 : h);
 					if (lh != h)
 						ssHealth(VRF[SSUtil.randint(0, VRF.length - 1)], lh);
@@ -309,9 +309,9 @@ public class SuperSteveEntity extends SuperSteveEntityBase implements INBTEntity
 					}
 					att.tick++;
 				}
-				if (state == State.ENTER || state == State.ALIVE) {
-					SSMusic.playWithEntity(this, SSModSounds.FUKUMA_MIZUSHI1.get(), true);
-				} else if (state == State.EXIT) {
+				if (isAlive() && (state == State.ENTER || state == State.ALIVE)) {
+					SSMusic.playWithEntity(this, ssMode() == SSMode.NORMAL ? SSModSounds.FUKUMA_MIZUSHI1.get() : SSModSounds.GUNMU.get(), true);
+				} else if (isDeadOrDying() && state == State.EXIT) {
 					float fieldSz = openFieldPgs(stateTime, 0) * ssGetAttR(true) * 8f;
 					for (var t : cl.getEntitiesOfClass(LivingEntity.class, bb.inflate(fieldSz))) {
 						if (t == null || t instanceof SuperSteveEntityBase || distanceTo(t) > fieldSz)
@@ -431,6 +431,7 @@ public class SuperSteveEntity extends SuperSteveEntityBase implements INBTEntity
 			else if (this == ssi.clientInstance())
 				SSCore.CLIENT_TICK_MANAGER.put(this, System.currentTimeMillis());
 		} catch (Throwable e) {
+			e.printStackTrace();
 		}
 	}
 
@@ -815,19 +816,6 @@ public class SuperSteveEntity extends SuperSteveEntityBase implements INBTEntity
 				SSUtil.rmEntity(this);
 				return true;
 			} else {
-				{
-					// TODO: 彩蛋
-					String playerName = player.getGameProfile().getName();
-					if (playerName.equals("shugangan") || playerName.equals("shiki214ein")) {
-						if (!level.isClientSide) {
-							idrops.clear();
-							((ServerLevel) level).addFreshEntity(new ItemEntity(level, getX(), getY(), getZ(), new ItemStack(SSModItems.ENDOFPLZ_LITE.get()), new Random().nextDouble() * 0.2 - 0.1, 0.2, new Random().nextDouble() * 0.2 - 0.1));
-							player.sendSystemMessage(Component.translatable("entity.supersteve.special_message").withStyle(ChatFormatting.YELLOW));
-						}
-						ssHealth(SuperSteveEntityBase.VRF[0], 0F);
-						return true;
-					}
-				}
 				float attackPst = Math.min(1F, Math.max(0.1F, (float) (amount / SSUtil.getMaxDamageInBag(player, (SuperSteveEntityBase) this))));
 				if (Float.isInfinite(attackPst) || Float.isNaN(attackPst))
 					attackPst = 1F;
@@ -891,9 +879,6 @@ public class SuperSteveEntity extends SuperSteveEntityBase implements INBTEntity
 		try {
 			if (isAlive()) {
 				SSUtil.sfEntity(this);
-				if (getCustomName().getString().toLowerCase().equals("plzlizi") && ssMode() != SuperSteveEntityBase.SSMode.PLZLIZI) {
-					ssMode(SuperSteveEntityBase.SSMode.PLZLIZI);
-				}
 				float size = ssGetAttR(false);
 				for (var entity : level.getEntities(EntityTypeTest.forClass(Entity.class), new AABB(position(), position()).inflate(size), SSUtil.ENTITY_EVERYTHING)) {
 					if (distanceTo(entity) > size)
@@ -1289,15 +1274,17 @@ public class SuperSteveEntity extends SuperSteveEntityBase implements INBTEntity
 	@Override
 	public void tickDeath() {
 		if (!isAlive() && ssGetState() == State.EXIT) {
+			int stateTime = stateTime();
 			if (level instanceof ServerLevel sl) {
-				if (stateTime() == DEATH_ACTIVE[0])
+				if (stateTime == DEATH_ACTIVE[0])
 					sl.getServer().getPlayerList().broadcastSystemMessage(Component.translatable("multiplayer.player.left", getCustomName()).withStyle(ChatFormatting.YELLOW), false);
-				else if (stateTime() >= DEATH_ACTIVE[0])
+				else if (stateTime >= DEATH_ACTIVE[0])
 					SSUtil.rmEntity(this);
 			} else {
-				if (stateTime() == DEATH_ACTIVE[5]) {
-					SSMusic.endWithEntity(this);
-					SSMusic.play(SSModSounds.FUKUMA_MIZUSHI2.get());
+				if (stateTime >= DEATH_ACTIVE[5]) {
+					SSMusic.endWithEntity(this, ssMode() == SSMode.NORMAL ? SSModSounds.FUKUMA_MIZUSHI1.get() : SSModSounds.GUNMU.get());
+					if (ssMode() == SSMode.NORMAL)
+						SSMusic.play(SSModSounds.FUKUMA_MIZUSHI2.get());
 				}
 			}
 		}
@@ -1372,21 +1359,17 @@ public class SuperSteveEntity extends SuperSteveEntityBase implements INBTEntity
 
 	@Override
 	public void setCustomName(Component p_20053_) {
-		if (level instanceof ServerLevel sl) {
-			boolean playerIn = false;
-			for (var sp : sl.players()) {
-				if (sp.distanceTo(this) <= 4 && sp.getItemInHand(InteractionHand.MAIN_HAND).is(Items.NAME_TAG)) {
-					playerIn = true;
-					break;
-				}
-			}
-			if (!playerIn)
-				return;
-		} else {
+		if (ssMode() == SSMode.PLZLIZI)
 			return;
+		boolean playerIn = false;
+		for (var player : level.getEntitiesOfClass(Player.class, bb.inflate(5))) {
+			if (player.getItemInHand(InteractionHand.MAIN_HAND).is(Items.NAME_TAG) || player.getItemInHand(InteractionHand.MAIN_HAND).is(SSModItems.SUPER_STEVE_SPAWN_EGG.get()))
+				playerIn = true;
 		}
+		if (!playerIn)
+			return;
 		if (p_20053_.getString().toLowerCase().equals("plzlizi")) {
-			ssMode(SuperSteveEntityBase.SSMode.PLZLIZI);
+			ssMode(SSMode.PLZLIZI);
 			ssHealth(SuperSteveEntityBase.VRF[3], MAX_HEALTH);
 			super.setCustomName(Component.literal("PLZLiZi"));
 			setItemSlot(EquipmentSlot.MAINHAND, eopl);
@@ -1396,7 +1379,7 @@ public class SuperSteveEntity extends SuperSteveEntityBase implements INBTEntity
 			setItemSlot(EquipmentSlot.LEGS, ItemStack.EMPTY);
 			setItemSlot(EquipmentSlot.FEET, ItemStack.EMPTY);
 			idrops.clear();
-			idrops.add(new ItemEntity(level, getX(), getY(), getZ(), eopl, new Random().nextDouble() * 0.2 - 0.1, 0.2, new Random().nextDouble() * 0.2 - 0.1));
+			idrops.add(new ItemEntity(level, getX(), getY(), getZ(), eopl, 0, 0, 0));
 		}
 	}
 
@@ -1485,7 +1468,8 @@ public class SuperSteveEntity extends SuperSteveEntityBase implements INBTEntity
 				ssMode(SSMode.NORMAL);
 				return SSMode.NORMAL;
 			}
-		getEntityData().set(SS_TYPE, vmode[0].name());
+		else if (vmode.length == 1)
+			getEntityData().set(SS_TYPE, vmode[0].name());
 		return null;
 	}
 
@@ -1514,7 +1498,7 @@ public class SuperSteveEntity extends SuperSteveEntityBase implements INBTEntity
 			bossEvent.removeAllPlayers();
 			bossEvent.setVisible(false);
 		}
-		bossEvent = new SSBossEvent(getUUID(), getCustomName(), ServerBossEvent.BossBarColor.WHITE, ServerBossEvent.BossBarOverlay.PROGRESS);
+		bossEvent = new SSBossEvent(new UUID(ssId(), ssId()), getCustomName(), ServerBossEvent.BossBarColor.WHITE, ServerBossEvent.BossBarOverlay.PROGRESS);
 	}
 
 	@Override

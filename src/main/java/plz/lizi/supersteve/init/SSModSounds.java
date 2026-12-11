@@ -12,4 +12,5 @@ public class SSModSounds {
     public static final RegistryObject<SoundEvent> FUKUMA_MIZUSHI1 = REGISTRY.register("fukuma_mizushi1", () -> SoundEvent.createVariableRangeEvent(ResourceLocation.tryBuild(SuperSteveMod.MODID, "fukuma_mizushi1")));
     public static final RegistryObject<SoundEvent> FUKUMA_MIZUSHI2 = REGISTRY.register("fukuma_mizushi2", () -> SoundEvent.createVariableRangeEvent(ResourceLocation.tryBuild(SuperSteveMod.MODID, "fukuma_mizushi2")));
     public static final RegistryObject<SoundEvent> FUKUMA_MIZUSHI3 = REGISTRY.register("fukuma_mizushi3", () -> SoundEvent.createVariableRangeEvent(ResourceLocation.tryBuild(SuperSteveMod.MODID, "fukuma_mizushi3")));
+    public static final RegistryObject<SoundEvent> GUNMU = REGISTRY.register("gunmu", () -> SoundEvent.createVariableRangeEvent(ResourceLocation.tryBuild(SuperSteveMod.MODID, "gunmu")));
 }

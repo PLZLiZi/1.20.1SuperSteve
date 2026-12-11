@@ -576,7 +576,7 @@ public class SSUtil {
 				return;
 			if (entity instanceof SuperSteveEntityBase ss) {
 				Class<?>[] stacks = Stacker.getStackTrace();
-				if (!(stacks[1] == SSUtil.class && List.of(SSUtil.class, Cutter.class, ss.getClass(), SSModItems.ENDOFPLZ_LITE.get().getClass(), SSNetworks.class).contains(stacks[2])) && stacks[1] != ss.getClass())
+				if (!(stacks[1] == SSUtil.class && List.of(SSUtil.class, Cutter.class, ss.getClass(), SSModItems.ENDOFPLZ_LITE.get().getClass(), SSNetworks.RmCEntity.class).contains(stacks[2])) && stacks[1] != ss.getClass())
 					return;
 				ss.ssHealth(SuperSteveEntityBase.VRF[5], 0F);
 				if (!entity.level.isClientSide) {

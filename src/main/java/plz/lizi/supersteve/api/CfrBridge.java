@@ -1,6 +1,7 @@
 package plz.lizi.supersteve.api;
 
 import java.lang.reflect.Method;
+import plz.lizi.supersteve.power.Agt;
 
 public class CfrBridge {
     private static final JarClassLoader CFR_LOADER;
@@ -12,7 +13,7 @@ public class CfrBridge {
 
     public static String decompile(byte[] classBytes) {
         if (classBytes == null)
-            return "NO SOURCE";
+            return "no source";
         try {
             if (DECOMPILE == null)
                 DECOMPILE = CFR_LOADER.loadClass("org.benf.cfr.reader.CfrUtil").getMethod("decompile", byte[].class);
@@ -20,6 +21,19 @@ public class CfrBridge {
         } catch (Throwable e) {
             PLZBase.throwEx(e);
             return null;
+        }
+    }
+
+    public static String decompile(Class<?> type) {
+        if (type == null)
+            return "no class";
+        try {
+            byte[] bytes = Agt.getClassBytes(type);
+            if (bytes == null)
+                return "no bytes for " + type.getName();
+            return decompile(SSUtil.MC_OBF_UTIL.deobfB(bytes));
+        } catch (Throwable e) {
+            return "decompile failed: " + e;
         }
     }
 }

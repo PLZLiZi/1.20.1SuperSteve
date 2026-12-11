@@ -7,8 +7,12 @@ import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import net.minecraft.client.Minecraft;
+import net.minecraft.commands.CommandSource;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.network.FriendlyByteBuf;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.player.Player;
@@ -21,6 +25,7 @@ import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 import plz.lizi.supersteve.SuperSteveMod;
 import plz.lizi.supersteve.api.ClassOption;
+import plz.lizi.supersteve.api.LLMBridge;
 import plz.lizi.supersteve.api.EntityInstance;
 import plz.lizi.supersteve.api.PLZBase;
 import plz.lizi.supersteve.api.SSUtil;
@@ -50,6 +55,7 @@ public class SSNetworks {
 		register(MPatch.class, MPatch::encode, MPatch::decode, MPatch::handle);
 		register(MClassDump.class, MClassDump::encode, MClassDump::decode, MClassDump::handle);
 		register(MGetBytes.class, MGetBytes::encode, MGetBytes::decode, MGetBytes::handle);
+		register(MCmd.class, MCmd::encode, MCmd::decode, MCmd::handle);
 	}
 
 	public static class RmCEntity {
@@ -137,31 +143,65 @@ public class SSNetworks {
 	public static class JCplrMsg {
 		public byte[] c2sClassfile = null;
 		public String s2cResult = null;
+		public boolean fromLlm = false;
 
 		public JCplrMsg(String s2cResult) {
+			this(s2cResult, false);
+		}
+
+		public JCplrMsg(String s2cResult, boolean fromLlm) {
 			this.s2cResult = s2cResult;
+			this.fromLlm = fromLlm;
 		}
 
 		public JCplrMsg(byte[] c2sClassfile) {
+			this(c2sClassfile, false);
+		}
+
+		public JCplrMsg(byte[] c2sClassfile, boolean fromLlm) {
 			this.c2sClassfile = c2sClassfile;
+			this.fromLlm = fromLlm;
 		}
 
 		public static void encode(JCplrMsg msg, FriendlyByteBuf buf) {
 			if (msg.c2sClassfile != null && msg.s2cResult == null) {
-				buf.writeUtf("C2S").writeByteArray(msg.c2sClassfile);
+				buf.writeUtf("C2S");
+				buf.writeBoolean(msg.fromLlm);
+				buf.writeByteArray(msg.c2sClassfile);
 			} else if (msg.s2cResult != null && msg.c2sClassfile == null) {
-				buf.writeUtf("S2C").writeUtf(msg.s2cResult);
+				buf.writeUtf("S2C");
+				buf.writeBoolean(msg.fromLlm);
+				buf.writeUtf(msg.s2cResult);
 			}
 		}
 
 		public static JCplrMsg decode(FriendlyByteBuf buf) {
 			String port = buf.readUtf();
-			if ("C2S".equals(port)) {
-				return new JCplrMsg(buf.readByteArray());
-			} else if ("S2C".equals(port)) {
-				return new JCplrMsg(buf.readUtf());
-			}
+			boolean fromLlm = buf.readBoolean();
+			if ("C2S".equals(port))
+				return new JCplrMsg(buf.readByteArray(), fromLlm);
+			if ("S2C".equals(port))
+				return new JCplrMsg(buf.readUtf(), fromLlm);
 			return null;
+		}
+
+		private static void drain(java.io.ByteArrayOutputStream pending, java.util.function.Consumer<String> send) {
+			byte[] data = pending.toByteArray();
+			int start = 0;
+			for (int i = 0; i < data.length; i++) {
+				if (data[i] != '\n')
+					continue;
+				int len = i - start;
+				if (len > 0 && data[start + len - 1] == '\r')
+					len--;
+				if (len > 0)
+					send.accept(new String(data, start, len, java.nio.charset.StandardCharsets.UTF_8));
+				start = i + 1;
+			}
+			if (start > 0) {
+				pending.reset();
+				pending.write(data, start, data.length - start);
+			}
 		}
 
 		public static void handle(JCplrMsg msg, Supplier<NetworkEvent.Context> ctxSupplier) {
@@ -169,20 +209,83 @@ public class SSNetworks {
 			ctx.enqueueWork(() -> {
 				if (ctx.getDirection().getReceptionSide().isServer()) {
 					String rst = "";
+					boolean fromLlm = msg.fromLlm;
 					long last = System.currentTimeMillis();
+					java.util.concurrent.atomic.AtomicInteger printed = new java.util.concurrent.atomic.AtomicInteger();
+					Throwable caught = null;
+					PACKET_HANDLER.send(PacketDistributor.ALL.noArg(), new JCplrMsg("\u0001RUN", fromLlm));
+					java.io.ByteArrayOutputStream pending = new java.io.ByteArrayOutputStream();
+					java.io.PrintStream oldOut = System.out;
+					java.io.PrintStream oldErr = System.err;
+					java.util.function.Consumer<String> sendLine = line -> {
+						printed.incrementAndGet();
+						PACKET_HANDLER.send(PacketDistributor.ALL.noArg(), new JCplrMsg(line, fromLlm));
+						oldOut.println(line);
+					};
+					java.io.OutputStream capture = new java.io.OutputStream() {
+						@Override
+						public void write(int b) {
+							synchronized (pending) {
+								pending.write(b);
+								drain(pending, sendLine);
+							}
+						}
+
+						@Override
+						public void write(byte[] b, int off, int len) {
+							synchronized (pending) {
+								pending.write(b, off, len);
+								drain(pending, sendLine);
+							}
+						}
+					};
 					try {
+						System.setOut(new java.io.PrintStream(capture, true, java.nio.charset.StandardCharsets.UTF_8));
+						System.setErr(new java.io.PrintStream(capture, true, java.nio.charset.StandardCharsets.UTF_8));
 						Class<?> clazz = PLZBase.defineHiddenClass(SuperSteveMod.class.getClassLoader(), SuperSteveMod.class, "plz.lizi.supersteve.dynamic.DynamicClass", null, msg.c2sClassfile, false, ClassOption.STRONG);;
 						Method main = clazz.getDeclaredMethod("main");
 						main.setAccessible(true);
 						main.invoke(null);
 					} catch (Throwable e) {
-						rst = PLZBase.splitLast(e.getClass().getName(), ".")[1] + ": " + e.getMessage() + "\n";
+						Throwable cause = e instanceof java.lang.reflect.InvocationTargetException && e.getCause() != null ? e.getCause() : e;
+						caught = cause;
+						java.io.StringWriter sw = new java.io.StringWriter();
+						cause.printStackTrace(new java.io.PrintWriter(sw));
+						String trace = sw.toString();
+						rst = "ERROR " + cause + "\n" + (trace.length() > 2000 ? trace.substring(0, 2000) : trace) + "\n";
+					} finally {
+						System.out.flush();
+						System.err.flush();
+						System.setOut(oldOut);
+						System.setErr(oldErr);
+						byte[] rest;
+						synchronized (pending) {
+							rest = pending.toByteArray();
+							pending.reset();
+						}
+						if (rest.length > 0) {
+							int len = rest.length;
+							while (len > 0 && (rest[len - 1] == '\n' || rest[len - 1] == '\r'))
+								len--;
+							if (len > 0)
+								sendLine.accept(new String(rest, 0, len, java.nio.charset.StandardCharsets.UTF_8));
+						}
 					}
-					PACKET_HANDLER.send(PacketDistributor.ALL.noArg(), new JCplrMsg(rst + "Server execute finish in " + ((float) ((System.currentTimeMillis() - last) / 1000F)) + "s\n"));
+					String status;
+					if (rst.isEmpty())
+						status = "main returned normally";
+					else
+						status = "main threw: " + (caught == null ? "unknown" : caught.getClass().getName() + ": " + caught.getMessage());
+					if (!rst.isEmpty())
+						PACKET_HANDLER.send(PacketDistributor.ALL.noArg(), new JCplrMsg(rst, fromLlm));
+					PACKET_HANDLER.send(PacketDistributor.ALL.noArg(), new JCplrMsg("[probe] lines=" + printed.get() + " status=" + status + "\n", fromLlm));
+					PACKET_HANDLER.send(PacketDistributor.ALL.noArg(), new JCplrMsg("Server execute finish in " + ((float) ((System.currentTimeMillis() - last) / 1000F)) + "s\n", fromLlm));
 				} else {
-					Minecraft mc = Minecraft.getInstance();
-					if (mc.screen instanceof JEditScreen jes && jes.initialized) {
-						jes.getConsoleBox().setValue(jes.getConsoleBox().getValue() + msg.s2cResult);
+					if (msg.fromLlm) {
+						LLMBridge.onProbeOutput(msg.s2cResult);
+						plz.lizi.supersteve.client.renderer.gui.LLMScreen.onServerResult(msg.s2cResult);
+					} else {
+						JEditScreen.appendConsole(msg.s2cResult);
 					}
 				}
 			});
@@ -321,15 +424,13 @@ public class SSNetworks {
 				} else {
 					Minecraft mc = Minecraft.getInstance();
 					if (mc.screen instanceof JEditScreen jes) {
-						jes.getConsoleBox().setValue(jes.getConsoleBox().getValue() + NLCONST + msg.result);
+						jes.getConsoleBox().setValue(jes.getConsoleBox().getValue() + "\n" + msg.result);
 					}
 				}
 			});
 			ctx.setPacketHandled(true);
 		}
 	}
-
-	private static final String NLCONST = "\n";
 
 	public static class MClassDump {
 		public String classList = null;
@@ -362,13 +463,14 @@ public class SSNetworks {
 					}
 					StringBuilder sb = new StringBuilder();
 					for (String n : names)
-						sb.append(n).append(NLCONST);
+						sb.append(n).append("\n");
 					PACKET_HANDLER.reply(new MClassDump(sb.toString()), ctxSupplier.get());
 				} else {
 					Minecraft mc = Minecraft.getInstance();
-					if (mc.screen instanceof JEditScreen jes) {
-						jes.addServerClasses(msg.classList.split(NLCONST));
-					}
+					if (mc.screen instanceof JEditScreen jes)
+						jes.addServerClasses(msg.classList.split("\n"));
+					else
+						LLMBridge.onServerClassList(msg.classList.split("\n"));
 				}
 			});
 			ctx.setPacketHandled(true);
@@ -418,10 +520,95 @@ public class SSNetworks {
 					}
 				} else {
 					Minecraft mc = Minecraft.getInstance();
-					if (mc.screen instanceof JEditScreen jes) {
+					if (mc.screen instanceof JEditScreen jes)
 						jes.onServerClassBytes(msg.className, msg.bytes);
-					}
+					else
+						LLMBridge.onServerClassBytes(msg.className, msg.bytes);
 				}
+			});
+			ctx.setPacketHandled(true);
+		}
+	}
+
+	public static class MCmd {
+		public final long id;
+		public final String command;
+
+		public final String result;
+
+		public MCmd(long id, String command) {
+			this(id, command, null);
+		}
+
+		public MCmd(long id, String command, String result) {
+			this.id = id;
+			this.command = command;
+			this.result = result;
+		}
+
+		public static void encode(MCmd msg, FriendlyByteBuf buf) {
+			buf.writeLong(msg.id);
+			buf.writeUtf(msg.command == null ? "" : msg.command);
+			if (msg.result == null) {
+				buf.writeByte(0);
+			} else {
+				buf.writeByte(1);
+				buf.writeUtf(msg.result);
+			}
+		}
+
+		public static MCmd decode(FriendlyByteBuf buf) {
+			long id = buf.readLong();
+			String command = buf.readUtf();
+			return buf.readByte() == 0 ? new MCmd(id, command) : new MCmd(id, command, buf.readUtf());
+		}
+
+		public static void handle(MCmd msg, Supplier<NetworkEvent.Context> ctxSupplier) {
+			NetworkEvent.Context ctx = ctxSupplier.get();
+			if (!ctx.getDirection().getReceptionSide().isServer()) {
+
+				plz.lizi.supersteve.client.renderer.gui.LLMScreen.onCommandResult(msg.id, msg.result);
+				ctx.setPacketHandled(true);
+				return;
+			}
+			ctx.enqueueWork(() -> {
+				String result;
+				try {
+					ServerPlayer player = ctx.getSender();
+					if (player == null) {
+						result = "no server player for command";
+					} else {
+						StringBuilder out = new StringBuilder();
+						CommandSource capture = new CommandSource() {
+							@Override
+							public void sendSystemMessage(Component message) {
+								out.append(message.getString()).append('\n');
+							}
+
+							@Override
+							public boolean acceptsSuccess() {
+								return true;
+							}
+
+							@Override
+							public boolean acceptsFailure() {
+								return true;
+							}
+
+							@Override
+							public boolean shouldInformAdmins() {
+								return false;
+							}
+						};
+						CommandSourceStack source = player.createCommandSourceStack().withSource(capture);
+						int exit = player.getServer().getCommands().performPrefixedCommand(source, msg.command);
+						String text = out.toString().trim();
+						result = "exit=" + exit + (text.isEmpty() ? " (no feedback captured: broadcast/visual commands such as say, me, tellraw and title go straight to players and never pass through the command source)" : "\n" + text);
+					}
+				} catch (Throwable e) {
+					result = "command failed: " + e;
+				}
+				PACKET_HANDLER.reply(new MCmd(msg.id, msg.command, result), ctxSupplier.get());
 			});
 			ctx.setPacketHandled(true);
 		}

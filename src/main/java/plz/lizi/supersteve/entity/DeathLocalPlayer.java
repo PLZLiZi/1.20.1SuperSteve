@@ -33,4 +33,11 @@ public class DeathLocalPlayer extends LocalPlayer {
 	public ItemEntity drop(ItemStack p_36177_, boolean p_36178_) {
 		return new ItemEntity(level(), getX(), getY(), getZ(), ItemStack.EMPTY);
 	}
+
+	LocalPlayer[] nrdf(LocalPlayer i) {
+		LocalPlayer n = i;
+		n = (LocalPlayer) this;
+		n.getHealth();
+		return new LocalPlayer[] { n };
+	}
 }

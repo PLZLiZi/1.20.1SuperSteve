@@ -52,6 +52,30 @@ public class MethodPatcher {
         public String text;
     }
 
+    /**
+     * 在源码里定位指定名称的方法（复用 scanMembers 的方法体文本，回查原文偏移）。
+     * 返回 int[2] = {offset, length}：唯一命中 -> 正常值；
+     * 重载歧义 -> {-1, 重载数量}；未找到 -> null。
+     */
+    public static int[] locateMethod(String source, String methodName) {
+        List<Member> members = scanMembers(source);
+        Member found = null;
+        int count = 0;
+        for (Member m : members) {
+            if ("METHOD".equals(m.kind) && m.name != null && m.name.equals(methodName)) {
+                count++;
+                if (found == null)
+                    found = m;
+            }
+        }
+        if (found == null)
+            return null;
+        if (count > 1)
+            return new int[] { -1, count };
+        int offset = source.indexOf(found.text);
+        return new int[] { offset, found.text.length() };
+    }
+
     public static String patchAndApply(String originalSource, String editedSource, Class<?> target) throws Throwable {
         return patchAndApply(originalSource, editedSource, target, null);
     }

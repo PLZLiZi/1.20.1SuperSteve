@@ -20,5 +20,13 @@
                 "name": "supersteve:fukuma_mizushi3"
             }
         ]
+    },
+    "gunmu": {
+        "sounds": [
+            {
+                "name": "supersteve:gunmu",
+                "stream": true
+            }
+        ]
     }
 }

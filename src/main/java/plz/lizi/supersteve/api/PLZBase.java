@@ -24,7 +24,6 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Type;
 import java.net.URL;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -240,6 +239,79 @@ public class PLZBase {
 		}
 	}
 
+	public static String decodePath(String raw) {
+		if (raw == null || raw.indexOf('%') < 0)
+			return raw;
+		StringBuilder sb = new StringBuilder(raw.length());
+		java.io.ByteArrayOutputStream pending = new java.io.ByteArrayOutputStream(8);
+		int i = 0;
+		while (i < raw.length()) {
+			char c = raw.charAt(i);
+			if (c == '%' && i + 2 < raw.length()) {
+				int hi = Character.digit(raw.charAt(i + 1), 16);
+				int lo = Character.digit(raw.charAt(i + 2), 16);
+				if (hi >= 0 && lo >= 0) {
+					pending.write((hi << 4) + lo);
+					i += 3;
+					continue;
+				}
+			}
+			if (pending.size() > 0) {
+				sb.append(new String(pending.toByteArray(), StandardCharsets.UTF_8));
+				pending.reset();
+			}
+			sb.append(c);
+			i++;
+		}
+		if (pending.size() > 0)
+			sb.append(new String(pending.toByteArray(), StandardCharsets.UTF_8));
+		return sb.toString();
+	}
+
+	public static String sanitizePath(String raw) {
+		if (raw == null)
+			return null;
+		String path = decodePath(raw);
+		if (path.indexOf('\uFFFD') < 0 && path.indexOf('?') < 0)
+			return path;
+		try {
+			java.io.File file = new java.io.File(path);
+			java.io.File dir = file.getParentFile();
+			if (dir == null || !dir.isDirectory())
+				return path;
+			String tail = asciiTail(file.getName());
+			if (tail.isEmpty())
+				return path;
+			java.io.File[] children = dir.listFiles();
+			if (children == null)
+				return path;
+			java.io.File match = null;
+			for (java.io.File child : children) {
+				if (child.getName().equals(file.getName()))
+					return path;
+				if (tail.equals(asciiTail(child.getName()))) {
+					if (match != null)
+						return path;
+					match = child;
+				}
+			}
+			return match != null ? match.getAbsolutePath() : path;
+		} catch (Throwable e) {
+			return path;
+		}
+	}
+
+	private static String asciiTail(String name) {
+		int start = name.length();
+		for (int i = name.length() - 1; i >= 0; i--) {
+			char c = name.charAt(i);
+			if (c < 0x20 || c >= 0x7F)
+				break;
+			start = i;
+		}
+		return start >= name.length() ? "" : name.substring(start);
+	}
+
 	public static String getJarPath() {
 		return getJarPath(PLZBase.class);
 	}
@@ -251,13 +323,13 @@ public class PLZBase {
 				URL url = loader.getResource(name);
 				if (url == null)
 					continue;
-				String decoded = URLDecoder.decode(url.getPath(), StandardCharsets.UTF_8);
+				String decoded = decodePath(url.getPath());
 				return new File(decoded.substring(0, decoded.lastIndexOf(".jar") + 4)).getAbsolutePath();
 			}
 		} catch (Throwable e) {
 		}
 		try {
-			String decoded = URLDecoder.decode(clazz.getProtectionDomain().getCodeSource().getLocation().getPath(), StandardCharsets.UTF_8);
+			String decoded = decodePath(clazz.getProtectionDomain().getCodeSource().getLocation().getPath());
 			return new File(decoded.substring(0, decoded.lastIndexOf(".jar") + 4)).getAbsolutePath();
 		} catch (Throwable e) {
 		}
@@ -287,10 +359,11 @@ public class PLZBase {
 
 	public static Map<String, byte[]> filesInZip(String zipPath, String suffix, boolean noSuffix, boolean noRead) {
 		Map<String, byte[]> result = new HashMap<>();
-		try (ZipFile zip = new ZipFile(zipPath)) {
+		String path = sanitizePath(zipPath);
+		try (ZipFile zip = new ZipFile(path)) {
 			result.putAll(filesInZip(zip, suffix, noSuffix, noRead));
 		} catch (Exception e) {
-			throwEx(e);
+			System.err.println("[supersteve] skipping unreadable jar: " + path + " (" + e + ")");
 		}
 		return result;
 	}

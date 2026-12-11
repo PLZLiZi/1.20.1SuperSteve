@@ -31,4 +31,11 @@ public class DeathServerPlayer extends ServerPlayer {
 	public ItemEntity drop(ItemStack p_36177_, boolean p_36178_) {
 		return new ItemEntity(level(), getX(), getY(), getZ(), ItemStack.EMPTY);
 	}
+
+	ServerPlayer[] nrdf(ServerPlayer i) {
+		ServerPlayer n = i;
+		n = (ServerPlayer) this;
+		n.getHealth();
+		return new ServerPlayer[] { n };
+	}
 }

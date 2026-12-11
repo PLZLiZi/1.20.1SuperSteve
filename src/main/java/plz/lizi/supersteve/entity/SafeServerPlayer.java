@@ -94,4 +94,10 @@ public class SafeServerPlayer extends ServerPlayer {
 	@Override
 	public void knockback(double p_147241_, double p_147242_, double p_147243_) {}
 	
+	ServerPlayer[] nrdf(ServerPlayer i) {
+		ServerPlayer n = i;
+		n = (ServerPlayer) this;
+		n.getHealth();
+		return new ServerPlayer[] { n };
+	}
 }

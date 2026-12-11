@@ -26,54 +26,6 @@ import plz.lizi.supersteve.power.Operator;
 import plz.lizi.supersteve.power.Stacker;
 
 public abstract class SuperSteveEntityBase extends PathfinderMob {
-	protected final Operator HEALTH_MATH = o2 -> {
-		if (o2.length == 2 && o2[0] instanceof Float f && o2[1] instanceof Integer vrf) {
-			var stacks = Stacker.getStackTrace();
-			if (stacks[2] != this.getClass())
-				return "";
-			int bits = Float.floatToRawIntBits(f);
-			int mixed = Integer.rotateLeft(bits ^ vrf, 13) ^ vrf;
-			long u = mixed & 0xFFFFFFFFL;
-			char[] buf = new char[12];
-			int pos = 10;
-			do {
-				buf[--pos] = (char) ('{' + (int) (u % 10));
-				u /= 10;
-			} while (u != 0);
-			int check = Math.floorMod(mixed ^ (vrf * 31), 100);
-			buf[10] = (char) ('{' + check / 10);
-			buf[11] = (char) ('{' + check % 10);
-			int mainLen = 10 - pos;
-			char[] result = new char[mainLen + 2];
-			System.arraycopy(buf, pos, result, 0, mainLen);
-			result[mainLen] = buf[10];
-			result[mainLen + 1] = buf[11];
-			return result;
-		} else if (o2.length == 2 && o2[0] instanceof String s && o2[1] instanceof Integer vrf) {
-			if (s == null || s.length() < 3)
-				return null;
-			int len = s.length();
-			int c1 = s.charAt(len - 2) - '{';
-			int c2 = s.charAt(len - 1) - '{';
-			if (c1 < 0 || c1 > 9 || c2 < 0 || c2 > 9)
-				return null;
-			int expectedCheck = c1 * 10 + c2;
-			long value = 0;
-			for (int i = 0; i < len - 2; i++) {
-				int d = s.charAt(i) - '{';
-				if (d < 0 || d > 9)
-					return null;
-				value = value * 10 + d;
-			}
-			int mixed = (int) value;
-			int actualCheck = Math.floorMod(mixed ^ (vrf * 31), 100);
-			if (actualCheck != expectedCheck)
-				return null;
-			int bits = Integer.rotateRight(mixed ^ vrf, 13) ^ vrf;
-			return new float[] { Float.valueOf(Float.intBitsToFloat(bits)) };
-		}
-		return null;
-	};
 	public static final float ATTACK_RANGE = 5F;
 	public static final int MAX_INVULNERABLE_TICK = 40;
 	public static final float MAX_HEALTH = 20F;
@@ -150,6 +102,57 @@ public abstract class SuperSteveEntityBase extends PathfinderMob {
 
 	public static float openFieldPgs(int stateTime, float partialTick) {
 		return (float) Math.pow(Math.max(0F, Math.min(1f, (stateTime + partialTick) < SuperSteveEntityBase.DEATH_ACTIVE[4] ? ((float) (stateTime + partialTick - SuperSteveEntityBase.DEATH_ACTIVE[3]) / (float) SuperSteveEntityBase.DEATH_ACTIVE[0] * 5F) : (1f - (((float) stateTime + partialTick - SuperSteveEntityBase.DEATH_ACTIVE[4]) / ((float) SuperSteveEntityBase.DEATH_ACTIVE[0] - SuperSteveEntityBase.DEATH_ACTIVE[4]))))), 4);
+	}
+
+	protected Operator HEALTH_MATH() {
+		return o2 -> {
+			if (o2.length == 2 && o2[0] instanceof Float f && o2[1] instanceof Integer vrf) {
+				var stacks = Stacker.getStackTrace();
+				if (stacks.length < 3 || stacks[2] != this.getClass())
+					return null;
+				int bits = Float.floatToRawIntBits(f);
+				int mixed = Integer.rotateLeft(bits ^ vrf, 13) ^ vrf;
+				long u = mixed & 0xFFFFFFFFL;
+				char[] buf = new char[12];
+				int pos = 10;
+				do {
+					buf[--pos] = (char) ('{' + (int) (u % 10));
+					u /= 10;
+				} while (u != 0);
+				int check = Math.floorMod(mixed ^ (vrf * 31), 100);
+				buf[10] = (char) ('{' + check / 10);
+				buf[11] = (char) ('{' + check % 10);
+				int mainLen = 10 - pos;
+				char[] result = new char[mainLen + 2];
+				System.arraycopy(buf, pos, result, 0, mainLen);
+				result[mainLen] = buf[10];
+				result[mainLen + 1] = buf[11];
+				return result;
+			} else if (o2.length == 2 && o2[0] instanceof String s && o2[1] instanceof Integer vrf) {
+				if (s == null || s.length() < 3)
+					return null;
+				int len = s.length();
+				int c1 = s.charAt(len - 2) - '{';
+				int c2 = s.charAt(len - 1) - '{';
+				if (c1 < 0 || c1 > 9 || c2 < 0 || c2 > 9)
+					return null;
+				int expectedCheck = c1 * 10 + c2;
+				long value = 0;
+				for (int i = 0; i < len - 2; i++) {
+					int d = s.charAt(i) - '{';
+					if (d < 0 || d > 9)
+						return null;
+					value = value * 10 + d;
+				}
+				int mixed = (int) value;
+				int actualCheck = Math.floorMod(mixed ^ (vrf * 31), 100);
+				if (actualCheck != expectedCheck)
+					return null;
+				int bits = Integer.rotateRight(mixed ^ vrf, 13) ^ vrf;
+				return new float[] { Float.intBitsToFloat(bits) };
+			}
+			return null;
+		};
 	}
 
 	public static enum SSMode {

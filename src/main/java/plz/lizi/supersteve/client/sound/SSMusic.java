@@ -39,11 +39,30 @@ public class SSMusic {
     }
 
     public static void playWithEntity(Entity zhis, SoundEvent event, boolean loop) {
-        if (zhis == null || ENTITY_BGMS.get(zhis) != null)
+        if (zhis == null)
             return;
+        var old = ENTITY_BGMS.get(zhis);
+        if (old != null) {
+            if (old.getLocation().equals(event.getLocation()))
+                return;
+            Minecraft.getInstance().getSoundManager().stop(old);
+        }
         SoundInstance sound = loop ? new BGM(event) : SimpleSoundInstance.forLocalAmbience(event, 1F, 0.1F);
         ENTITY_BGMS.put(zhis, sound);
         Minecraft.getInstance().getSoundManager().play(sound);
+    }
+
+    public static void endWithEntity(Entity zhis, SoundEvent event) {
+        if (zhis == null)
+            return;
+        if (event == null)
+            for (SoundInstance si : ENTITY_BGMS.values())
+                Minecraft.getInstance().getSoundManager().stop(si);
+        SoundInstance sound = ENTITY_BGMS.get(zhis);
+        if (sound != null && sound.getLocation() != event.getLocation())
+            return;
+        ENTITY_BGMS.remove(zhis);
+        Minecraft.getInstance().getSoundManager().stop(sound);
     }
 
     public static void endWithEntity(Entity zhis) {

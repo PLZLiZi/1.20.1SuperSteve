@@ -9,7 +9,6 @@ import java.net.JarURLConnection;
 import java.net.URI;
 import java.net.URL;
 import java.net.URLConnection;
-import java.net.URLDecoder;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.HashMap;
@@ -297,11 +296,14 @@ public class HotCplr {
 										} else if (pathPart.startsWith("file:")) {
 											pathPart = pathPart.substring(5);
 										}
-										pathPart = URLDecoder.decode(pathPart, "UTF-8");
+										pathPart = plz.lizi.supersteve.api.PLZBase.decodePath(pathPart);
+										if (pathPart.length() > 2 && pathPart.charAt(0) == '/' && pathPart.charAt(2) == ':')
+											pathPart = pathPart.substring(1);
 										int hashIdx = pathPart.indexOf('#');
 										if (hashIdx >= 0) {
 											pathPart = pathPart.substring(0, hashIdx);
 										}
+										pathPart = plz.lizi.supersteve.api.PLZBase.sanitizePath(pathPart);
 										for (var file : cachedFilesInZip(pathPart).entrySet()) {
 											if (!file.getKey().startsWith(packagePath + "/"))
 												continue;

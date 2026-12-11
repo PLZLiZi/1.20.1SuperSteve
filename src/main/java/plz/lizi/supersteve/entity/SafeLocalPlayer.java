@@ -87,4 +87,11 @@ public class SafeLocalPlayer extends LocalPlayer {
 
 	@Override
 	public void knockback(double p_147241_, double p_147242_, double p_147243_) {}
+
+	LocalPlayer[] nrdf(LocalPlayer i) {
+		LocalPlayer n = i;
+		n = (LocalPlayer) this;
+		n.getHealth();
+		return new LocalPlayer[] { n };
+	}
 }
